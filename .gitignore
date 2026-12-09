@@ -14,11 +14,17 @@ data/processed/
 *.sqlite
 *.db
 !test/fixtures/*.csv
+# 例外：清洗后的行情快照入库，保证 clone 后不联网也能复现结论
+!data/snapshot/
+!data/snapshot/*.csv.gz
 
 # ── 产物：随时可以由代码重新生成 ────────────────────
 reports/*
-# 例外：结论和图表要进仓库，README 里直接引用
+# 例外：结论、图表与汇总表要进仓库，README 里直接引用
 !reports/findings.md
+!reports/summary.csv
+!reports/quality.csv
+!reports/rotation.csv
 !reports/figures/
 reports/figures/*
 !reports/figures/*.png

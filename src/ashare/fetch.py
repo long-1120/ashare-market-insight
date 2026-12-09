@@ -164,9 +164,40 @@ def fetch_all(names: list[str] | None = None) -> dict[str, pd.DataFrame]:
 
 
 def load_cached(name: str) -> pd.DataFrame:
-    """读本地缓存。"""
+    """读本地缓存。
+
+    优先读 data/raw/ 下按标的拆分的缓存；没有缓存时退回仓库自带的
+    data/snapshot/prices.csv.gz，这样别人 clone 之后不联网也能复现结论。
+    """
     path = cache_path(name)
-    if not path.exists():
-        raise FileNotFoundError(f"缺少缓存 {path}，先运行 python scripts/fetch_data.py")
-    frame = pd.read_csv(path, parse_dates=["date"])
-    return frame.sort_values("date").reset_index(drop=True)
+    if path.exists():
+        frame = pd.read_csv(path, parse_dates=["date"])
+        return frame.sort_values("date").reset_index(drop=True)
+
+    snapshot = load_snapshot()
+    if snapshot is not None:
+        subset = snapshot[snapshot["name"] == name].drop(columns=["name"])
+        if not subset.empty:
+            return subset.sort_values("date").reset_index(drop=True)
+
+    raise FileNotFoundError(
+        f"缺少缓存 {path}，且快照中没有 {name}。"
+        "先运行 python scripts/fetch_data.py，或用 scripts/build_snapshot.py 生成快照"
+    )
+
+
+def load_snapshot() -> pd.DataFrame | None:
+    """读仓库自带的行情快照（长表：date, name, 各价格字段）。"""
+    if not config.DATA_SNAPSHOT.exists():
+        return None
+    return pd.read_csv(config.DATA_SNAPSHOT, parse_dates=["date"])
+
+
+def write_snapshot(names: list[str] | None = None) -> Path:
+    """把当前缓存汇总成长表快照，写 data/snapshot/prices.csv.gz。"""
+    from . import io  # 延迟导入，避免循环依赖
+
+    long = io.load_prices(names)
+    config.DATA_SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
+    long.to_csv(config.DATA_SNAPSHOT, index=False, encoding="utf-8", compression="gzip")
+    return config.DATA_SNAPSHOT

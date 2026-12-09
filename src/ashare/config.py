@@ -14,6 +14,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 DATA_RAW = ROOT / "data" / "raw"
 DATA_PROCESSED = ROOT / "data" / "processed"
+# 清洗后行情快照：入库，保证无网络也能复现结论
+DATA_SNAPSHOT = ROOT / "data" / "snapshot" / "prices.csv.gz"
 CONFIG_FILE = ROOT / "configs" / "settings.yaml"
 REPORTS = ROOT / "reports"
 FIGURES = REPORTS / "figures"

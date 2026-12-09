@@ -33,10 +33,12 @@
 ```
 ├── configs/settings.yaml     口径参数的唯一来源（指数池、窗口、阈值）
 ├── data/raw/                 抓下来的行情缓存（不进仓库）
+├── data/snapshot/            清洗后行情快照（入库，离线可复现）
 ├── docs/                     数据字典、分析口径、图表规范
 ├── notebook/                 D1–D7 逐步分析
 ├── scripts/
 │   ├── fetch_data.py         抓取行情
+│   ├── build_snapshot.py     把缓存汇总成入库快照
 │   └── run_pipeline.py       一键跑完清洗→指标→出图→结论
 ├── src/ashare/
 │   ├── config.py             路径与配置读取
@@ -46,7 +48,7 @@
 │   ├── features.py           收益、净值、回撤、波动、Beta、动量
 │   ├── metrics.py            汇总表、相关矩阵、轮动统计
 │   └── viz/                  配色、字体、出图
-├── test/unit/                单元测试（17 个）
+├── test/unit/                单元测试（22 个，含快照回归）
 └── reports/                  自动生成的结论与图表
 ```
 
@@ -66,6 +68,14 @@ python scripts/run_pipeline.py
 
 # 4 跑测试
 python -m pytest -q
+```
+
+**不想抓数也能跑**：仓库自带 `data/snapshot/prices.csv.gz`（8 个指数 2019-01 至 2026-12 的清洗后日线，0.5MB）。没有 `data/raw/` 缓存时，代码会自动读快照，所以 clone 下来直接执行第 3 步就能复现全部结论。
+
+想更新快照，抓完数后执行：
+
+```bash
+python scripts/build_snapshot.py   # 汇总 data/raw → data/snapshot/prices.csv.gz
 ```
 
 `run_pipeline.py` 的产物：
@@ -101,7 +111,7 @@ python -m pytest -q
 ## 数据来源与合规
 
 - 行情来自公开接口（腾讯财经、东方财富），仅取日线收盘价等公开字段
-- 数据缓存不入版本库，`.gitignore` 已排除 `data/raw/`、`*.csv`
+- 数据缓存不入版本库，`.gitignore` 已排除 `data/raw/`；仓库只保留清洗后的行情快照 `data/snapshot/prices.csv.gz`，用于离线复现
 - 指数为公开市场数据，不含任何个人或账户信息
 - 本项目只做描述性分析，不构成投资建议；历史分位与动量排名都不代表未来收益
 
