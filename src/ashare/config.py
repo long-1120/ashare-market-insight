@@ -1,0 +1,57 @@
+"""项目路径与配置读取。
+
+所有业务口径都写在 configs/settings.yaml，代码里不出现魔法数字。
+"""
+
+from __future__ import annotations
+
+import functools
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA_RAW = ROOT / "data" / "raw"
+DATA_PROCESSED = ROOT / "data" / "processed"
+CONFIG_FILE = ROOT / "configs" / "settings.yaml"
+REPORTS = ROOT / "reports"
+FIGURES = REPORTS / "figures"
+
+
+@functools.lru_cache(maxsize=1)
+def settings() -> dict[str, Any]:
+    """读入 settings.yaml（进程内只读一次）。"""
+    with CONFIG_FILE.open(encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+def get(dotted: str, default: Any = None) -> Any:
+    """按 a.b.c 取配置项，取不到返回默认值。"""
+    node: Any = settings()
+    for key in dotted.split("."):
+        if not isinstance(node, dict) or key not in node:
+            return default
+        node = node[key]
+    return node
+
+
+def universe() -> dict[str, str]:
+    """指数池：{名称: secid}。"""
+    return dict(get("universe", {}))
+
+
+def benchmark() -> str:
+    """基准指数名称。"""
+    return str(get("benchmark", "沪深300"))
+
+
+def ensure_dirs() -> None:
+    """建立运行期需要的目录。"""
+    for path in (DATA_RAW, DATA_PROCESSED, REPORTS, FIGURES):
+        path.mkdir(parents=True, exist_ok=True)
+
+
+def param(name: str) -> Any:
+    """取 analysis 段下的参数。"""
+    return get(f"analysis.{name}")

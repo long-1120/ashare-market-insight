@@ -1,0 +1,54 @@
+# ── 数据范围 ───────────────────────────────────────────────
+source:
+  name: 东方财富 / 腾讯财经公开行情接口
+  # 按顺序尝试，前一个不可用自动换下一个
+  providers:
+    - tencent
+    - eastmoney
+  kline_url: https://push2his.eastmoney.com/api/qt/stock/kline/get
+  bars: 2000              # 腾讯接口单次可取的最大日线数
+  # 前复权日线
+  klt: 101
+  fqt: 1
+  begin: "20190101"
+  end: "20500101"
+  begin_hyphen: "2019-01-01"
+  end_hyphen: "2026-12-31"
+  request_interval_sec: 0.8
+  timeout_sec: 30
+
+# ── 指数池：name -> secid（market.code）────────────────────
+# market: 1 = 上交所，0 = 深交所
+universe:
+  上证指数: "1.000001"
+  沪深300: "1.000300"
+  中证500: "1.000905"
+  创业板指: "0.399006"
+  科创50: "1.000688"
+  中证银行: "0.399986"
+  中证白酒: "0.399997"
+  中证军工: "0.399967"
+
+benchmark: 沪深300
+
+# ── 分析参数（口径的唯一来源）───────────────────────────────
+analysis:
+  annual_days: 252
+  rolling_vol_window: 20
+  vol_percentile_window: 250
+  momentum_window: 60
+  corr_window: 250
+  risk_free_rate: 0.0
+  outlier_pct: 8.0        # 单日涨跌幅超过该值记为待核查异常
+  min_trading_days: 200   # 少于该交易日数的标的提示数据不足
+
+# ── 图表 ───────────────────────────────────────────────────
+plot:
+  dpi: 150
+  width: 9.0
+  height: 4.8
+  fonts:
+    - Source Han Sans SC
+    - Microsoft YaHei
+    - SimHei
+    - DejaVu Sans

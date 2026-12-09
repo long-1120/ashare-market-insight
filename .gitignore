@@ -1,0 +1,31 @@
+# ── 环境与缓存 ─────────────────────────────────────
+.venv/
+wheelhouse/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# ── 数据：可以从接口重新抓，不入库 ──────────────────
+data/raw/
+data/processed/
+*.csv
+*.sqlite
+*.db
+!test/fixtures/*.csv
+
+# ── 产物：随时可以由代码重新生成 ────────────────────
+reports/*
+# 例外：结论和图表要进仓库，README 里直接引用
+!reports/findings.md
+!reports/figures/
+reports/figures/*
+!reports/figures/*.png
+
+# ── 编辑器和系统文件 ───────────────────────────────
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Untitled*.ipynb
