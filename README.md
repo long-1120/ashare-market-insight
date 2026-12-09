@@ -49,7 +49,7 @@
 │   ├── features.py           收益、净值、回撤、波动、Beta、动量
 │   ├── metrics.py            汇总表、相关矩阵、轮动统计
 │   └── viz/                  配色、字体、出图
-├── test/unit/                单元测试（31 个，含快照回归与配置校验）
+├── test/unit/                单元测试（34 个：快照、配置、口径、质检、出图）
 ├── NOTICE                    行情数据的版权与使用边界
 └── reports/                  自动生成的结论与图表
 ```
@@ -112,6 +112,8 @@ python scripts/build_snapshot.py   # 汇总 data/raw → data/snapshot/prices.cs
 - **涨红跌绿**：A 股惯例，所有涨跌色从 `theme.UP` / `theme.DOWN` 取
 - **净值从各标的首个交易日算起**：晚发布的指数不会因为前面没有数据而被补成"净值横盘"，年化也按自身长度算
 - **抓取截止日是当天**（`end_hyphen: auto`），并有"最新交易日距今是否超过 12 天"的质检项，防止接口失效后静默用旧数据
+- **出图也有回归**：7 张图逐张渲到临时目录，校验像素尺寸与"墨迹占比"，防止版式被压扁或整张空白
+- **CI 只读、只用快照**：`permissions: contents: read`，actions 固定到 commit SHA；冒烟步骤不联网，直接跑仓库里的行情快照
 
 ## 已知限制
 
