@@ -96,6 +96,15 @@ def rotation_view(rotation: pd.DataFrame) -> pd.DataFrame:
     return view
 
 
+def coverage_view(coverage: pd.DataFrame) -> pd.DataFrame:
+    """各标的数据起止与交易日数，用来说明"样本区间并不完全一致"。"""
+    view = pd.DataFrame(index=coverage.index)
+    view["起始日"] = coverage["start"].dt.strftime("%Y-%m-%d")
+    view["结束日"] = coverage["end"].dt.strftime("%Y-%m-%d")
+    view["交易日数"] = coverage["trading_days"].astype(int).map(lambda v: f"{v}")
+    return view
+
+
 def main() -> int:
     config.ensure_dirs()
     names = list(config.universe())
@@ -127,10 +136,12 @@ def main() -> int:
 
     # ── 3 出图 ──────────────────────────────────────
     figs = ROOT / "reports" / "figures"
+    last_date = close.index[-1]
+    partial_years = [last_date.year] if last_date < pd.Timestamp(year=last_date.year, month=12, day=31) else []
     files = {
         "累计净值": plots.plot_nav(nav, figs / "01_累计净值.png", bench),
         "回撤曲线": plots.plot_drawdown(nav, figs / "02_回撤曲线.png"),
-        "分年度收益": plots.plot_annual_returns(annual, figs / "03_分年度收益.png"),
+        "分年度收益": plots.plot_annual_returns(annual, figs / "03_分年度收益.png", partial_years),
         "滚动波动率": plots.plot_rolling_vol(vol, figs / "04_滚动波动率.png", bench),
         "相关矩阵": plots.plot_corr_heatmap(corr, figs / "05_相关矩阵.png"),
         "动量排名迁移": plots.plot_momentum_heatmap(rank, figs / "06_动量排名迁移.png"),
@@ -144,13 +155,23 @@ def main() -> int:
     top_vol = summary["年化波动"].idxmax()
     low_vol = summary["年化波动"].idxmin()
     deepest = dd["最大回撤"].idxmin()
-    last_date, first_date = close.index[-1], close.index[0]
+    first_date = close.index[0]
+    coverage = io.coverage(names)
+    bench_pct = vol_pct.get(bench, float("nan"))
+    bench_pct = None if pd.isna(bench_pct) else round(float(bench_pct), 4)
 
     findings = {
         "样本区间": [first_date.strftime("%Y-%m-%d"), last_date.strftime("%Y-%m-%d")],
         "交易日数": int(len(close)),
         "标的数": len(names),
         "质检": counts,
+        "样本覆盖": {
+            str(name): {
+                "起始日": coverage.loc[name, "start"].strftime("%Y-%m-%d"),
+                "交易日数": int(coverage.loc[name, "trading_days"]),
+            }
+            for name in coverage.index
+        },
         "累计收益_最高": {"标的": best, "值": round(float(total_rank.iloc[0]), 4)},
         "累计收益_最低": {"标的": worst, "值": round(float(total_rank.iloc[-1]), 4)},
         "年化波动_最高": {"标的": top_vol, "值": round(float(summary.loc[top_vol, "年化波动"]), 4)},
@@ -171,14 +192,15 @@ def main() -> int:
         },
         "最新动量前三": list(latest_rank.index[:3]),
         "最新动量后三": list(latest_rank.index[-3:]),
-        "基准波动率分位": round(float(vol_pct.get(bench, float("nan"))), 4),
+        "基准波动率分位": bench_pct,
     }
     (ROOT / "reports" / "summary.json").write_text(
         json.dumps(findings, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    issues = checks[checks["level"] != "ok"].drop(columns=["count"]).reset_index(drop=True)
+    issues = checks[checks["level"].isin(["error", "warn"])].drop(columns=["count"]).reset_index(drop=True)
     issues.index = issues.index + 1
+    checked = int(len(checks))
     report = [
         "# 分析结论（自动生成）",
         "",
@@ -187,13 +209,13 @@ def main() -> int:
         "",
         "## 1 数据质量",
         "",
-        f"共 {counts['error'] + counts['warn'] + counts['ok']} 条检查："
-        f"错误 {counts['error']}、提示 {counts['warn']}、通过 {counts['ok']}。明细见 `reports/quality.csv`。",
+        f"共 {checked} 条检查：错误 {counts['error']}、提示 {counts['warn']}、"
+        f"通过 {counts['ok']}、跳过 {counts['skip']}。明细见 `reports/quality.csv`。",
         "",
     ]
     if len(issues):
         report += [
-            "需要留意的记录（全部是极端单日涨跌，属真实行情而非脏数据）：",
+            "需要留意的记录（均为极端单日涨跌，属真实行情而非脏数据）：",
             "",
             markdown_table(issues, "序号"),
             "",
@@ -202,21 +224,27 @@ def main() -> int:
         report += ["全部检查项通过。", ""]
 
     report += [
-        "## 2 区间表现",
+        "## 2 样本覆盖",
+        "",
+        "各指数上市时间不同，起算日并不一致；表格里的交易日数就是各自实际参与计算的样本长度。",
+        "",
+        markdown_table(coverage_view(coverage), "标的"),
+        "",
+        "## 3 区间表现",
         "",
         markdown_table(performance_view(summary), "标的"),
         "",
         f"累计收益 {best} 最高（{fmt_pct(total_rank.iloc[0])}），{worst} 最低（{fmt_pct(total_rank.iloc[-1])}），"
         f"首尾相差 {fmt_pct(total_rank.iloc[0] - total_rank.iloc[-1])}。",
         "",
-        "## 3 回撤",
+        "## 4 回撤",
         "",
         markdown_table(drawdown_view(dd), "标的"),
         "",
         f"最深回撤落在 {deepest}：{fmt_pct(dd.loc[deepest, '最大回撤'])}，"
         f"峰日 {findings['最大回撤最深']['峰日']}、谷日 {findings['最大回撤最深']['谷日']}。",
         "",
-        "## 4 相关性",
+        "## 5 相关性",
         "",
         f"最近一年日收益相关性最高：{findings['相关性最高']['配对'][0]} 与 "
         f"{findings['相关性最高']['配对'][1]}（{findings['相关性最高']['值']:.3f}）；"
@@ -225,24 +253,25 @@ def main() -> int:
         "",
         markdown_table(pairs.assign(相关系数=pairs["相关系数"].map(lambda v: fmt_num(v, 3))), "序号"),
         "",
-        "## 5 波动与轮动",
+        "## 6 波动与轮动",
         "",
         f"年化波动最高 {top_vol}（{fmt_pct(summary.loc[top_vol, '年化波动'])}），"
         f"最低 {low_vol}（{fmt_pct(summary.loc[low_vol, '年化波动'])}）。"
-        f"{bench} 当前波动率处于近一年 {vol_pct.get(bench, float('nan')):.0%} 分位。",
+        f"{bench} 当前波动率处于近一年 {fmt_pct(bench_pct, 0)} 分位。",
         "",
         f"最新动量前三：{'、'.join(latest_rank.index[:3])}；后三：{'、'.join(latest_rank.index[-3:])}。",
         "",
         markdown_table(rotation_view(rotation), "标的"),
         "",
-        "## 6 怎么读这些数",
+        "## 7 怎么读这些数",
         "",
         "- 波动率分位是相对历史的位置，不是方向判断；持续高于 80% 说明处在高波动阶段",
         "- 动量排名是过去 60 个交易日的相对强弱，轮动快的时候一个月就能翻面",
         "- 相关性在极端行情里会一起抬升，分散配置的效果会打折",
+        "- 各标的起算日不同：没数据的年份记为缺失，不会补成 0 收益，也不会进入年化",
         "- 所有收益均为前复权价格算出，不含分红再投资的税费与成本",
         "",
-        "## 7 图表",
+        "## 8 图表",
         "",
     ]
     for label, path in files.items():
@@ -251,7 +280,7 @@ def main() -> int:
     (ROOT / "reports" / "findings.md").write_text("\n".join(report) + "\n", encoding="utf-8")
 
     print(f"区间 {first_date:%Y-%m-%d} → {last_date:%Y-%m-%d}，{len(close)} 个交易日")
-    print(f"质检：错误 {counts['error']} / 提示 {counts['warn']} / 通过 {counts['ok']}")
+    print(f"质检：错误 {counts['error']} / 提示 {counts['warn']} / 跳过 {counts['skip']} / 通过 {counts['ok']}")
     print(performance_view(summary).to_string())
     print(f"\n产物：reports/findings.md、reports/summary.csv、{len(files)} 张图")
     return 0

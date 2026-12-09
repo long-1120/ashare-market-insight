@@ -13,9 +13,12 @@ source:
   begin: "20190101"
   end: "20500101"
   begin_hyphen: "2019-01-01"
-  end_hyphen: "2026-12-31"
+  # 抓取截止日：auto = 取当天。写死具体日期会让数据在过期后静默停止更新
+  end_hyphen: auto
   request_interval_sec: 0.8
   timeout_sec: 30
+  # 本机被 TLS 代理拦截时才临时改成 true；默认必须校验证书
+  allow_insecure_ssl: false
 
 # ── 指数池：name -> secid（market.code）────────────────────
 # market: 1 = 上交所，0 = 深交所
@@ -40,6 +43,8 @@ analysis:
   corr_window: 250
   risk_free_rate: 0.0
   outlier_pct: 8.0        # 单日涨跌幅超过该值记为待核查异常
+  pct_tolerance: 0.2      # 接口涨跌幅与收盘价重算值的容差（百分点）
+  max_stale_days: 12      # 最新交易日距今超过该天数，质检提示数据可能未更新
   min_trading_days: 200   # 少于该交易日数的标的提示数据不足
 
 # ── 图表 ───────────────────────────────────────────────────

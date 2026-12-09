@@ -56,7 +56,10 @@ def correlation_matrix(returns: pd.DataFrame, window: int | None = None) -> pd.D
 
 
 def correlation_pairs(matrix: pd.DataFrame, top: int = 5) -> pd.DataFrame:
-    """把相关矩阵摊成配对，按相关系数排序（去掉自己和重复对称项）。"""
+    """把相关矩阵摊成配对，按相关系数排序（去掉自己和重复对称项）。
+
+    top 会被收紧到"组合数的一半"以内，否则首尾两组会重叠，换小指数池时会少配对。
+    """
     rows = []
     for a, b in itertools.combinations(matrix.columns, 2):
         value = matrix.loc[a, b]
@@ -64,6 +67,9 @@ def correlation_pairs(matrix: pd.DataFrame, top: int = 5) -> pd.DataFrame:
             continue
         rows.append({"标的A": a, "标的B": b, "相关系数": float(value)})
     table = pd.DataFrame(rows).sort_values("相关系数", ascending=False).reset_index(drop=True)
+    if table.empty:
+        return table
+    top = max(1, min(top, len(table) // 2 or 1))
     head = table.head(top)
     tail = table.tail(top)
     return pd.concat([head, tail]).drop_duplicates().reset_index(drop=True)

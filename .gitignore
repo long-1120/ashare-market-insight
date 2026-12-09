@@ -23,6 +23,7 @@ reports/*
 # 例外：结论、图表与汇总表要进仓库，README 里直接引用
 !reports/findings.md
 !reports/summary.csv
+!reports/summary.json
 !reports/quality.csv
 !reports/rotation.csv
 !reports/figures/

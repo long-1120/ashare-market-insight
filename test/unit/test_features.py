@@ -29,6 +29,39 @@ def test_cumulative_nav_matches_product():
     assert nav["B"].iloc[-1] == pytest.approx(1.0)
 
 
+def test_cumulative_nav_keeps_missing_before_start():
+    """晚发布的指数在自身首日之前必须是缺失，而不是净值横盘。"""
+    idx = pd.date_range("2024-01-01", periods=5, freq="B")
+    returns = pd.DataFrame(
+        {"early": [np.nan, 0.01, 0.01, 0.01, 0.01], "late": [np.nan, np.nan, np.nan, 0.1, 0.1]},
+        index=idx,
+    )
+    nav = features.cumulative_nav(returns)
+
+    # 首两个交易日还没有该标的的数据 → 缺失；第 3 天是它的首个交易日 → 净值起点 1.0
+    assert nav["late"].iloc[:2].isna().all()
+    assert nav["late"].iloc[2] == pytest.approx(1.0)
+    assert nav["late"].iloc[3] == pytest.approx(1.1)
+    # 起点必须是首个交易日，否则会丢掉上市首日的涨跌
+    assert nav["early"].iloc[0] == pytest.approx(1.0)
+    # 年化用各自的有效长度：late 只覆盖 3 个交易日，不该按 5 天摊
+    ann_late = features.annualized_return(nav["late"], days=252)
+    ann_early = features.annualized_return(nav["early"], days=252)
+    assert not np.isnan(ann_late)
+    assert ann_late != pytest.approx(ann_early)
+
+
+def test_annual_returns_leaves_fully_missing_year_as_nan():
+    """整年无数据的一年不能变成 0% 的柱子。"""
+    idx = pd.date_range("2023-12-29", "2024-12-31", freq="B")
+    returns = pd.DataFrame({"A": np.nan, "B": 0.001}, index=idx)
+    annual = features.annual_returns(returns)
+
+    assert annual.loc[2023, "A"] is np.nan or pd.isna(annual.loc[2023, "A"])
+    assert pd.isna(annual.loc[2024, "A"])
+    assert annual.loc[2024, "B"] > 0
+
+
 def test_drawdown_series_and_table():
     close = make_close([100, 120, 60, 90])
     nav = features.cumulative_nav(features.daily_returns(close))

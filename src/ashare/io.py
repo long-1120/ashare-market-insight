@@ -6,18 +6,23 @@ import pandas as pd
 
 from . import config, fetch
 
-PRICE_FIELDS = ["open", "close", "high", "low", "volume", "amount", "pct_chg"]
+PRICE_FIELDS = ["open", "close", "high", "low", "volume", "amount", "pct_chg", "pct_chg_raw"]
 
 
 def load_prices(names: list[str] | None = None) -> pd.DataFrame:
     """长表：每行是一个标的某个交易日的行情。
 
-    列：date, name, open, close, high, low, volume, amount, pct_chg
+    列：date, name, open, close, high, low, volume, amount, pct_chg, pct_chg_raw
+    旧快照没有 pct_chg_raw 列，缺失时补成 NaN，保证下游质检能统一处理。
     """
     targets = names or list(config.universe())
     frames = []
     for name in targets:
-        frame = fetch.load_cached(name)[["date", *PRICE_FIELDS]].copy()
+        frame = fetch.load_cached(name).copy()
+        for column in PRICE_FIELDS:
+            if column not in frame.columns:
+                frame[column] = float("nan")
+        frame = frame[["date", *PRICE_FIELDS]]
         frame.insert(1, "name", name)
         frames.append(frame)
     long = pd.concat(frames, ignore_index=True)

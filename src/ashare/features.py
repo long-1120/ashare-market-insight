@@ -23,13 +23,40 @@ def daily_returns(close: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
 
 
 def cumulative_nav(returns: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
-    """累计净值：以 1.0 为起点连乘。"""
-    return (1.0 + returns.fillna(0.0)).cumprod()
+    """累计净值：每个标的以自己首个交易日的 1.0 为起点连乘。
+
+    两件事必须同时成立，否则数字会错：
+    1. 不补 0——某标的还没有数据的区间保持缺失，不能画成"净值横盘"的假历史；
+    2. 首个有效收益的前一格补 1.0——那一格是该标的的首个交易日，
+       净值起点只能是它，否则会把上市首日的涨跌丢掉（累计收益会虚高）。
+    """
+    nav = (1.0 + returns).cumprod()
+
+    if isinstance(nav, pd.Series):
+        first = returns.first_valid_index()
+        if first is not None:
+            pos = nav.index.get_loc(first)
+            if pos > 0:
+                nav.iloc[pos - 1] = 1.0
+        return nav
+
+    for name in nav.columns:
+        first = returns[name].first_valid_index()
+        if first is None:
+            continue
+        pos = nav.index.get_loc(first)
+        if pos > 0:
+            nav.iloc[pos - 1, nav.columns.get_loc(name)] = 1.0
+    return nav
 
 
 def annual_returns(returns: pd.DataFrame) -> pd.DataFrame:
-    """按自然年复利，得到每年的收益率（小数）。"""
-    grouped = (1.0 + returns.fillna(0.0)).groupby(returns.index.year).prod() - 1.0
+    """按自然年复利，得到每年的收益率（小数）。
+
+    min_count=1 保证整年都没有数据的年份记为缺失，而不是 1.0 - 1 = 0%，
+    否则会凭空造出一根"当年收益 0%"的柱子。
+    """
+    grouped = (1.0 + returns).groupby(returns.index.year).prod(min_count=1) - 1.0
     grouped.index.name = "year"
     return grouped
 

@@ -47,6 +47,15 @@ def test_correlation_pairs_drops_self_pairs():
     assert all(row["标的A"] != row["标的B"] for _, row in pairs.iterrows())
 
 
+def test_correlation_pairs_does_not_overlap_on_small_universe():
+    """3 个标的有 3 组配对，top=3 时首尾会重叠——应收紧成互不重复。"""
+    _, returns, _ = make_market()
+    matrix = metrics.correlation_matrix(returns)
+    pairs = metrics.correlation_pairs(matrix, top=3)
+    assert len(pairs) == len(pairs.drop_duplicates(subset=["标的A", "标的B"]))
+    assert len(pairs) <= 3
+
+
 def test_rotation_stats_counts_leaders():
     idx = pd.date_range("2024-01-01", periods=4, freq="B")
     rank = pd.DataFrame(

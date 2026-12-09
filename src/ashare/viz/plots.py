@@ -8,11 +8,15 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.patches import Patch
 
 from .. import config, features
 from . import theme
 
-SOURCE = "数据来源：东方财富公开行情接口（前复权日线）；计算口径见 docs/分析口径.md"
+SOURCE = (
+    "数据来源：腾讯财经 / 东方财富公开行情接口（前复权日线）"
+    "｜仅供研究，不构成投资建议｜口径见 docs/分析口径.md"
+)
 
 
 def _fmt_pct(value: float, digits: int = 1) -> str:
@@ -71,30 +75,66 @@ def plot_drawdown(nav: pd.DataFrame, path: str | Path) -> Path:
     return theme.finish(fig, title, subtitle, SOURCE, path)
 
 
-def plot_annual_returns(annual: pd.DataFrame, path: str | Path) -> Path:
-    """分年度收益柱状图，涨红跌绿。"""
+def plot_annual_returns(
+    annual: pd.DataFrame,
+    path: str | Path,
+    partial_years: list[int] | None = None,
+) -> Path:
+    """分年度收益：每个指数一个小图，涨红跌绿。
+
+    以前画成 8 个指数挤在一张图里、图例按指数着色，但柱子实际按涨跌上色，
+    图例和柱子对不上。现在颜色只表达涨跌，谁是谁交给小标题，读起来不会错。
+    当年还没走完的年份加斜纹，避免把"不完整的一年"读成"表现差"。
+    """
     theme.apply_theme()
     names = list(annual.columns)
-    years = list(annual.index)
-    fig, ax = theme.new_figure(height=4.6 + 0.5 * (len(names) > 6))
+    years = [int(y) for y in annual.index]
+    partial = {int(y) for y in (partial_years or [])}
 
-    width = 0.8 / max(len(names), 1)
+    ncol = 4 if len(names) > 4 else max(2, len(names))
+    nrow = int(np.ceil(len(names) / ncol))
+    fig, axes = plt.subplots(
+        nrow, ncol, figsize=(9.2, 0.45 + 1.95 * nrow), sharex=True, sharey=True, squeeze=False
+    )
     x = np.arange(len(years))
-    for i, name in enumerate(names):
-        values = annual[name].values * 100
-        colors = [theme.color_for(v) for v in values]
-        ax.bar(x + i * width, values, width, label=name, color=colors, alpha=0.9,
-               edgecolor="white", linewidth=0.6)
 
-    ax.set_xticks(x + width * (len(names) - 1) / 2)
-    ax.set_xticklabels(years)
-    ax.axhline(0, color=theme.MUTED, linewidth=0.8)
-    ax.set_ylabel("年度收益（%）")
-    ax.legend(frameon=False, fontsize=8, ncol=2)
+    for i, name in enumerate(names):
+        ax = axes[i // ncol][i % ncol]
+        values = annual[name].to_numpy(dtype=float) * 100
+        colors = [theme.color_for(0.0 if np.isnan(v) else v) for v in values]
+        bars = ax.bar(x, np.nan_to_num(values, nan=0.0), color=colors, width=0.68,
+                      edgecolor="white", linewidth=0.5)
+        for j, bar in enumerate(bars):
+            if years[j] in partial:
+                bar.set_hatch("///")
+                bar.set_edgecolor(theme.MUTED)
+        ax.axhline(0, color=theme.MUTED, linewidth=0.7)
+        ax.set_title(name, fontsize=9, color=theme.INK, loc="left", pad=4)
+        ax.set_xticks(x)
+        ax.set_xticklabels([str(y) for y in years], fontsize=6.5, rotation=45)
+        ax.tick_params(axis="y", labelsize=7)
+        ax.grid(axis="x", visible=False)
+
+    for ax in axes.flat[len(names):]:
+        ax.axis("off")
+    axes[0][0].set_ylabel("年度收益（%）", fontsize=8)
+
+    handles = [
+        Patch(facecolor=theme.UP, label="上涨"),
+        Patch(facecolor=theme.DOWN, label="下跌"),
+        Patch(facecolor="white", edgecolor=theme.MUTED, hatch="///", label="当年未走完"),
+    ]
+    fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.999, 0.9),
+               ncol=3, frameon=False, fontsize=7.5, handlelength=1.6)
+
     best = annual.stack().idxmax()
     worst = annual.stack().idxmin()
     title = f"分年度收益：{best[1]} {best[0]} 年最强，{worst[1]} {worst[0]} 年最弱"
-    subtitle = f"{best[0]} 年最高 {_fmt_pct(annual.loc[best[0], best[1]])}；{worst[0]} 年最低 {_fmt_pct(annual.loc[worst[0], worst[1]])}"
+    subtitle = (
+        f"{best[0]} 年最高 {_fmt_pct(annual.loc[best[0], best[1]])}；"
+        f"{worst[0]} 年最低 {_fmt_pct(annual.loc[worst[0], worst[1]])}；"
+        "斜纹 = 当年未走完，空白年份 = 该指数尚无数据"
+    )
     return theme.finish(fig, title, subtitle, SOURCE, path)
 
 
@@ -197,7 +237,7 @@ def plot_vol_return(returns: pd.DataFrame, vol: pd.DataFrame, path: str | Path) 
     theme.apply_theme()
     fig, ax = theme.new_figure(height=5.0)
 
-    ann_ret = returns.apply(lambda s: features.annualized_return((1 + s.fillna(0)).cumprod()))
+    ann_ret = returns.apply(features.cumulative_nav).apply(lambda s: features.annualized_return(s))
     ann_vol = returns.std() * np.sqrt(features.annual_days())
 
     for i, name in enumerate(ann_ret.index):

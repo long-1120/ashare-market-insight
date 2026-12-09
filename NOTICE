@@ -1,0 +1,27 @@
+ashare-market-insight
+Copyright (c) 2026 高帅龙
+
+This project is released under the MIT License (see LICENSE) — that license
+covers the source code only.
+
+DATA NOTICE
+-----------
+The market data included in this repository (data/snapshot/prices.csv.gz and the
+derived tables and figures under reports/) consists of daily quotes for publicly
+listed Chinese stock-market indices. It was retrieved from publicly accessible
+quote endpoints (Tencent Finance, Eastmoney) and is kept here solely so that the
+analysis in this repository can be reproduced offline.
+
+Copyright in index quotes and index-related information generally belongs to the
+relevant exchanges and index providers (for example SSE, SZSE and China
+Securities Index Co., Ltd.). The data snapshot is therefore NOT covered by the
+MIT License and is NOT licensed for redistribution or commercial use.
+
+If you intend to use this data — or output derived from it — for anything beyond
+personal study and research, obtain the appropriate license from the original
+data provider. Nothing in this repository constitutes investment advice.
+
+本仓库的数据部分（行情快照、由行情算出的汇总表与图表）不随 MIT 许可证授权：
+指数行情版权通常归交易所与指数编制机构所有，快照仅用于离线复现本文结论，
+不得用于商业再分发。超出个人学习研究范围的用途，请自行向原始数据提供方取得授权。
+本仓库内容仅供研究，不构成投资建议。

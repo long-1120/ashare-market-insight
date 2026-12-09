@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# 最小权限：CI 只需要读代码
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
@@ -24,3 +28,13 @@ jobs:
 
       - name: 运行单元测试
         run: python -m pytest -q
+
+      - name: 用仓库快照跑通整条流水线（冒烟）
+        run: python scripts/run_pipeline.py
+
+      - name: 确认流水线产物齐全
+        run: |
+          test -s reports/findings.md
+          test -s reports/summary.csv
+          test -s reports/quality.csv
+          test -s reports/figures/03_分年度收益.png

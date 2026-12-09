@@ -25,7 +25,8 @@ EM_COLUMNS = [
     "date", "open", "close", "high", "low", "volume",
     "amount", "amplitude", "pct_chg", "change", "turnover",
 ]
-OUT_COLUMNS = ["date", "open", "close", "high", "low", "volume", "amount", "pct_chg"]
+# pct_chg 由收盘价重算；pct_chg_raw 保留接口原值，供质检比对
+OUT_COLUMNS = ["date", "open", "close", "high", "low", "volume", "amount", "pct_chg", "pct_chg_raw"]
 
 HEADERS = {
     "User-Agent": (
@@ -36,9 +37,26 @@ HEADERS = {
 }
 
 
+_INSECURE_WARNED = False
+
+
 def _ssl_contexts() -> list[ssl.SSLContext | None]:
-    """优先用系统证书；本机存在 TLS 拦截时再退到不校验上下文。"""
-    return [None, ssl._create_unverified_context()]  # noqa: SLF001
+    """默认只用系统证书校验。
+
+    只有在配置里显式打开 source.allow_insecure_ssl（本机被 TLS 代理拦截时）才退到不校验，
+    并且会打印一次警告——行情数据被中间人篡改的风险要让人看见，不能静默降级。
+    """
+    contexts: list[ssl.SSLContext | None] = [None]
+    if config.get("source.allow_insecure_ssl", False):
+        contexts.append(ssl._create_unverified_context())  # noqa: SLF001
+    return contexts
+
+
+def _warn_insecure_once() -> None:
+    global _INSECURE_WARNED
+    if not _INSECURE_WARNED:
+        print("警告：TLS 证书校验已关闭（source.allow_insecure_ssl=true），仅建议本机代理环境临时开启")
+        _INSECURE_WARNED = True
 
 
 def _request_text(url: str, timeout: int, attempts: int = 3, headers: dict | None = None) -> str:
@@ -49,7 +67,10 @@ def _request_text(url: str, timeout: int, attempts: int = 3, headers: dict | Non
             try:
                 req = urllib.request.Request(url, headers=headers or HEADERS)
                 with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
-                    return resp.read().decode("utf-8", "ignore")
+                    body = resp.read().decode("utf-8", "ignore")
+                if ctx is not None:
+                    _warn_insecure_once()
+                return body
             except (ssl.SSLError, urllib.error.URLError, ConnectionError) as exc:
                 last_error = exc
                 continue
@@ -66,7 +87,7 @@ def symbol_of(secid: str, style: str = "tencent") -> str:
 
 
 def _normalize(frame: pd.DataFrame) -> pd.DataFrame:
-    """统一列、补算涨跌幅、排序去重。"""
+    """统一列、保留接口原始涨跌幅、按收盘价重算、排序去重。"""
     frame = frame.copy()
     frame["date"] = pd.to_datetime(frame["date"])
     for column in ("open", "close", "high", "low", "volume"):
@@ -74,6 +95,13 @@ def _normalize(frame: pd.DataFrame) -> pd.DataFrame:
     if "amount" not in frame:
         frame["amount"] = float("nan")
     frame["amount"] = pd.to_numeric(frame["amount"], errors="coerce")
+
+    # 接口给了原始涨跌幅就留着，只用于质检比对；分析一律用下面重算的 pct_chg
+    if "pct_chg" in frame.columns:
+        frame["pct_chg_raw"] = pd.to_numeric(frame["pct_chg"], errors="coerce")
+    else:
+        frame["pct_chg_raw"] = float("nan")
+
     frame = frame.sort_values("date").drop_duplicates("date").reset_index(drop=True)
     frame["pct_chg"] = frame["close"].pct_change(fill_method=None) * 100
     frame.loc[frame.index[0], "pct_chg"] = 0.0
@@ -84,13 +112,18 @@ def fetch_tencent(secid: str, timeout: int) -> pd.DataFrame:
     """腾讯前复权日线。返回字段顺序：日期, 开盘, 收盘, 最高, 最低, 成交量。"""
     symbol = symbol_of(secid, "tencent")
     bars = int(config.get("source.bars", 2000))
-    params = f"{symbol},day,{config.get('source.begin_hyphen')},{config.get('source.end_hyphen')},{bars},qfq"
+    params = f"{symbol},day,{config.get('source.begin_hyphen')},{config.source_end()},{bars},qfq"
     url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={params}"
     payload = json.loads(_request_text(url, timeout))
     node = (payload.get("data") or {}).get(symbol) or {}
     rows = node.get("qfqday") or node.get("day") or []
     if not rows:
         raise ValueError(f"腾讯接口未返回数据: {symbol}")
+
+    # 字段数不足时直接报错：静默截断会让后面的列整体错位，比拿不到数据更糟
+    short = next((row for row in rows if len(row) < 6), None)
+    if short is not None:
+        raise ValueError(f"腾讯接口字段数异常（预期 >= 6，实际 {len(short)}）: {symbol} {short}")
 
     frame = pd.DataFrame([row[:6] for row in rows], columns=["date", "open", "close", "high", "low", "volume"])
     frame["amount"] = float("nan")
@@ -107,7 +140,7 @@ def fetch_eastmoney(secid: str, timeout: int) -> pd.DataFrame:
             "klt": config.get("source.klt", 101),
             "fqt": config.get("source.fqt", 1),
             "beg": config.get("source.begin", "20190101"),
-            "end": config.get("source.end", "20500101"),
+            "end": config.source_end().replace("-", ""),
             "lmt": 1000000,
         }
     )
@@ -145,22 +178,6 @@ def fetch_kline(secid: str, timeout: int | None = None) -> pd.DataFrame:
 def cache_path(name: str) -> Path:
     """某标的的本地缓存文件。"""
     return config.DATA_RAW / f"{name}.csv"
-
-
-def fetch_all(names: list[str] | None = None) -> dict[str, pd.DataFrame]:
-    """抓取指数池（或指定标的）并写缓存。"""
-    universe = config.universe()
-    targets = names or list(universe)
-    interval = float(config.get("source.request_interval_sec", 0.8))
-    config.ensure_dirs()
-
-    out: dict[str, pd.DataFrame] = {}
-    for name in targets:
-        frame = fetch_kline(universe[name])
-        frame.to_csv(cache_path(name), index=False, encoding="utf-8")
-        out[name] = frame
-        time.sleep(interval)
-    return out
 
 
 def load_cached(name: str) -> pd.DataFrame:
